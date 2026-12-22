@@ -1,21 +1,29 @@
 import translator from "/src/translator/index.js";
 import wiktionary from "/src/translator/wiktionary.js";
-import * as util from "/src/util";
+import { getCached } from "/src/translator/translateCache.js";
 import { isSameLanguage, isRedundantTranslation } from "/src/util/lang.js";
 
+// engines another engine may answer for
 var fallbackEngineActList = [
   "google",
+  "googleGTX",
+  "googleV2",
   "bing",
   "baidu",
   "papago",
   "deepl",
   "yandex",
+  "localLlm",
+  "browserAPI",
 ];
-var fallbackEngineCrashTimeInit = { google: 1, bing: 2, baidu: 3 };
+var fallbackEngineCrashTimeInit = { google: 1, bing: 2 };
 var fallbackEngineCrashTime = { ...fallbackEngineCrashTimeInit };
 var fallbackEngineCrashCount = {};
 var fallbackWaitTime = 1000 * 60 * 60; // 1 hour
-var fallbackEngineSwapList = ["google", "bing", "baidu"];
+// engines that fail for reasons the user fixes on the spot (rate limit, wrong
+// key, language pack still downloading) are retried soon
+var fallbackShortWaitTime = { localLlm: 1000 * 60, browserAPI: 1000 * 10 };
+var fallbackEngineSwapList = ["google", "bing"];
 var fallbackMaxRetry = fallbackEngineSwapList.length;
 
 // A failure is usually about ONE language pair, not the whole engine: deepl
@@ -33,11 +41,24 @@ function getPairKey(engine, sourceLang, targetLang) {
   return `${engine}|${sourceLang}|${targetLang}`;
 }
 
+function isCoolingDown(engine, pairKey) {
+  return (
+    fallbackEngineCrashTime[engine] > Date.now() ||
+    fallbackPairCrashTime[pairKey] > Date.now()
+  );
+}
+
+function getWaitTime(engine, crashCount) {
+  return fallbackShortWaitTime[engine] || fallbackWaitTime * crashCount;
+}
+
 var setting = {};
 
+// cacheOption: see getCached
 export async function translate(
   { text, sourceLang, targetLang, reverseLang, engine },
-  currentSetting
+  currentSetting,
+  cacheOption
 ) {
   setting = currentSetting || setting;
   var engine = engine || setting["translatorVendor"];
@@ -45,7 +66,8 @@ export async function translate(
     text,
     sourceLang,
     targetLang,
-    engine
+    engine,
+    cacheOption
   );
 
   response = await translateSameLangInReverse({
@@ -54,6 +76,7 @@ export async function translate(
     targetLang,
     reverseLang,
     engine,
+    cacheOption,
   });
 
   response = await applyWiktionaryDict(response, text);
@@ -89,6 +112,7 @@ async function translateSameLangInReverse({
   targetLang,
   reverseLang,
   engine,
+  cacheOption,
 }) {
   if (
     isRedundantTranslation(
@@ -105,7 +129,8 @@ async function translateSameLangInReverse({
       text,
       response.sourceLang,
       reverseLang,
-      engine
+      engine,
+      cacheOption
     );
   }
   return response;
@@ -135,10 +160,17 @@ async function translateWithFallbackEngine(
   sourceLang,
   targetLang,
   engine,
+  cacheOption,
   retry = 0
 ) {
-  // Reset crash times if all engines are in cooldown
-  if (retry === 0 && Object.values(fallbackEngineCrashTime).every(time => Date.now() < time)) {
+  // Every engine that could answer is cooling down (typically after the network
+  // was gone for a moment): start over instead of staying broken for an hour
+  if (
+    retry === 0 &&
+    [engine, ...fallbackEngineSwapList].every((e) =>
+      isCoolingDown(e, getPairKey(e, sourceLang, targetLang))
+    )
+  ) {
     fallbackEngineCrashTime = { ...fallbackEngineCrashTimeInit };
     fallbackEngineCrashCount = {};
     fallbackPairCrashTime = {};
@@ -162,28 +194,29 @@ async function translateWithFallbackEngine(
   fallbackPairCrashCount[pairKey] ??= 0;
   fallbackPairCrashTime[pairKey] ??= 0;
 
-  const isCoolingDown =
-    fallbackEngineCrashTime[engine] > Date.now() ||
-    fallbackPairCrashTime[pairKey] > Date.now();
+  const isSkipped = isFallbackEnabled && isCoolingDown(engine, pairKey);
 
-  let translateResult =
-    !isCoolingDown || !isFallbackEnabled
-      ? await getTranslateCached(text, sourceLang, targetLang, engine)
-      : null;
+  let translateResult = isSkipped
+    ? null
+    : await getTranslateCached(text, sourceLang, targetLang, engine, cacheOption);
 
   if (isFallbackEnabled && !translateResult) {
-    // bench this language pair first
-    fallbackPairCrashCount[pairKey]++;
-    fallbackPairCrashTime[pairKey] =
-      Date.now() + fallbackWaitTime * fallbackPairCrashCount[pairKey];
+    // only a real attempt counts as a failure: counting skipped ones too kept
+    // extending the cooldown for as long as the user went on translating
+    if (!isSkipped) {
+      // bench this language pair first
+      fallbackPairCrashCount[pairKey]++;
+      fallbackPairCrashTime[pairKey] =
+        Date.now() + getWaitTime(engine, fallbackPairCrashCount[pairKey]);
 
-    // bench the engine only when it fails on more than one language pair
-    fallbackEngineFailedPairs[engine] ??= new Set();
-    fallbackEngineFailedPairs[engine].add(pairKey);
-    if (fallbackEngineFailedPairs[engine].size > 1) {
-      fallbackEngineCrashCount[engine]++;
-      fallbackEngineCrashTime[engine] =
-        Date.now() + fallbackWaitTime * fallbackEngineCrashCount[engine];
+      // bench the engine only when it fails on more than one language pair
+      fallbackEngineFailedPairs[engine] ??= new Set();
+      fallbackEngineFailedPairs[engine].add(pairKey);
+      if (fallbackEngineFailedPairs[engine].size > 1) {
+        fallbackEngineCrashCount[engine]++;
+        fallbackEngineCrashTime[engine] =
+          Date.now() + getWaitTime(engine, fallbackEngineCrashCount[engine]);
+      }
     }
 
     translateResult = await translateWithFallbackEngine(
@@ -191,6 +224,7 @@ async function translateWithFallbackEngine(
       sourceLang,
       targetLang,
       swapEngine,
+      cacheOption,
       retry + 1
     );
   } else if (translateResult) {
@@ -206,7 +240,25 @@ async function translateWithFallbackEngine(
   return translateResult;
 }
 
-const getTranslateCached = util.cacheFn(getTranslate);
+async function getTranslateCached(
+  text,
+  sourceLang,
+  targetLang,
+  engine,
+  cacheOption
+) {
+  // every model translates differently, so switching models must not return
+  // what the previous one answered
+  const variant =
+    engine === "localLlm"
+      ? [setting["llmApiEndpoint"], setting["llmModel"]]
+      : [];
+  return await getCached(
+    [engine, ...variant, sourceLang, targetLang, text],
+    () => getTranslate(text, sourceLang, targetLang, engine),
+    cacheOption
+  );
+}
 
 async function getTranslate(text, sourceLang, targetLang, engine) {
   return await translator[engine].translate(text, sourceLang, targetLang, setting);

@@ -72,26 +72,6 @@ function rectCollide(rect1, rect2) {
   );
 }
 
-// performance=======================================================
-export function cacheFn(fn) {
-  var cache = {};
-
-  return async function () {
-    var args = arguments;
-    var key = [].slice.call(args).join("");
-    if (10000 < Object.keys(cache).length) {
-      cache = {}; //numbers.shift();
-    }
-
-    if (cache[key]) {
-      return cache[key];
-    } else {
-      cache[key] = await fn.apply(this, args);
-      return cache[key];
-    }
-  };
-}
-
 //base64=================================
 export function getBase64(url) {
   return new Promise(function (resolve, reject) {

@@ -4,6 +4,7 @@ import $ from "jquery";
 import * as util from "/src/util";
 import * as dom_util from "/src/util/dom";
 import SettingUtil from "/src/util/setting_util.js";
+import { initPdfAutoSave } from "./pdfAutoSave.js";
 
 // <link rel="stylesheet" href="../../tippy.css" />
 // <script src="../../contentScript.js"></script>
@@ -15,6 +16,7 @@ var waitCount=[1000,5000,10000,15000,20000,30000,60000]; //ms
 
 setPdfViewerLocale();
 initPdf();
+initPdfAutoSave(); // write edits back into the original local file
 
 // Localize the PDF.js viewer toolbar to the chosen UI language (#153). The
 // content script runs at document_start, so the webviewerloaded listener is

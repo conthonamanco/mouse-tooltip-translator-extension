@@ -19,6 +19,15 @@ Mouseover Translate Any Language At Once
 English, Russian, Japanese, Chinese and so on
 
 # Change Log
+- 0.1.250
+  - Add PDF auto save: highlights, text notes, drawings and form edits in a local PDF are written straight into the original file. Allow access to the folder (or the single PDF) once from the "Auto Save" button in the PDF toolbar. Works in Chrome and Edge
+  - Remove the donation banner, toolbar button and dialog section
+  - Fix the first translation after a short idle time never showing up, and local PDFs sometimes not opening in the extension viewer: the background worker missed the event that woke it up
+  - Translations are remembered for 30 days, also after the browser restarts, so known sentences show instantly. Incognito tabs are not stored and "Reset Setting" clears them
+  - Fix a short network problem disabling a translator engine for as long as you kept translating
+  - The LLM engine falls back to Google when it fails (rate limit, wrong key), and switching the model no longer shows the answer of the previous model
+  - Fix the "browser API" on-device engine: picking it in the settings downloads the language pack, until then Google answers
+  - Hide the DeepL, Papago, Baidu and googleWeb engines, their free services no longer answer. Google is used instead if one of them was selected
 - 0.1.249
   - Security: the subtitle script injected on YouTube and Netflix accepted `postMessage` calls from any window and ran any method named in them, including one that issues a `fetch` (#375). It now only accepts messages posted by its own page, and only the one method the extension actually uses
   - Fix "Tooltip disappear duration" being ignored: the tooltip always waited for the hover delay before hiding. It now hides once the pointer rests off any text for the configured duration (#370)

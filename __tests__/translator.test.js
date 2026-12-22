@@ -16,6 +16,10 @@ import baidu from "../src/translator/baidu";
 // they are the pre-release check that an engine has not been broken for real.
 const testSkipOnCi = process.env.CI ? test.skip : test;
 
+// Engines hidden from the settings because their service shut the endpoint out
+// (see retiredTranslatorList). Re-enable together with the engine.
+const testRetired = test.skip;
+
 describe("Translator - translate", () => {
   testSkipOnCi("google translator - translate", async () => {
     const text = "Hello";
@@ -38,7 +42,7 @@ describe("Translator - translate", () => {
   // `result` undefined while google and yandex passed, i.e. www2.deepl.com
   // refused the runner (it answers a residential IP fine). Skip on CI so a
   // blocked datacenter IP stops holding the release back; still runs locally.
-  testSkipOnCi("deepl translator - translate", async () => {
+  testRetired("deepl translator - translate", async () => {
     const text = "Hello";
     const sourceLang = "en";
     const targetLang = "es";
@@ -61,7 +65,7 @@ describe("Translator - translate", () => {
   // Skip on CI so it stops blocking the release pipeline; it still runs locally
   // as a red flag until the papago engine is reworked against the new API.
   // TODO(papago): rebuild against papago.naver.com's new Next.js API.
-  testSkipOnCi("papago translator - translate", async () => {
+  testRetired("papago translator - translate", async () => {
     const text = "Hello";
     const sourceLang = "en";
     const targetLang = "es";

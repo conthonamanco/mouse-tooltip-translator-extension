@@ -302,6 +302,7 @@ import {
   getLocalizedLangName,
 } from "/src/util/lang.js";
 import localLlm from "/src/translator/localLlm.js";
+import browserAPI from "/src/translator/browserAPI.js";
 import { requestTranslate } from "/src/util";
 
 import { mapState } from "pinia";
@@ -463,6 +464,7 @@ export default {
         // use wrapper to detect new old comparable
         this.checkSettingLangPriority(newSetting, oldSetting);
         this.applyLlmProviderPreset(newSetting, oldSetting);
+        this.prepareBrowserTranslator(newSetting, oldSetting);
         // UI language is applied at startup, so reload to re-localize (#76).
         // Small delay lets the setting persist before the reload.
         if (
@@ -569,6 +571,18 @@ export default {
         ) {
           this.bumpLangPriority(key.replace(/^ttsVoice_|^ttsRate_/, ""));
         }
+      }
+    },
+    // the on-device engine needs its language pack, which Chrome only downloads
+    // from a page right after the user did something, i.e. here
+    prepareBrowserTranslator(newSetting, oldSetting) {
+      const keys = ["translatorVendor", "translateSource", "translateTarget"];
+      if (
+        newSetting.translatorVendor === "browserAPI" &&
+        oldSetting.translatorVendor != null &&
+        keys.some((key) => newSetting[key] !== oldSetting[key])
+      ) {
+        browserAPI.prepare(newSetting.translateSource, newSetting.translateTarget);
       }
     },
     bumpLangPriority(lang) {

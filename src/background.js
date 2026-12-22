@@ -7,11 +7,14 @@ import TextUtil from "/src/util/text_util.js";
 
 import TTS from "/src/tts";
 import { translate } from "/src/translator/translateCaller.js";
+import { clearCache } from "/src/translator/translateCache.js";
+import { retiredTranslatorList } from "/src/util/setting_default.js";
 import * as util from "/src/util";
 import SettingUtil from "/src/util/setting_util.js";
 import _util from "/src/util/lodash_util.js";
 
 var setting;
+var settingReady; // promise, handlers await it before using setting
 var recentTranslated = "";
 var recentSource = "";
 const DEFAULT_WORD_GROUP_ID = 1; // default saved-word group
@@ -26,13 +29,19 @@ var recentRecord = {};
     addUpdateUrl(); // on each update, open a "what's new" tab (changelog)
     // addUninstallUrl(util.getReviewUrl());  //listen extension uninstall and
 
-    await getSetting(); //  load setting
+    settingReady = getSetting(); //  load setting
+    // Listeners must be registered before the first await: the service worker is
+    // woken up BY an event, and an event nobody listens to yet is dropped (the
+    // first translation after an idle time used to get lost that way).
     addCopyRequestListener(); // listen copy / save context menus and shortcut key
     addTabSwitchEventListener(); // listen tab switch for kill tts
     addPdfFileTabListener(); //listen drag and drop pdf
-    addFirefoxPdfRedirectListener(); //firefox: redirect web pdf to our viewer
     addSearchBarListener(); // listen url search bar for translate omnibox
     addMessageListener(); // listen message from content script for handle translate & tts
+
+    await settingReady;
+    replaceRetiredTranslator(); // move off engines that no longer work
+    addFirefoxPdfRedirectListener(); //firefox: redirect web pdf to our viewer
   } catch (error) {
     console.log(error);
   }
@@ -46,8 +55,11 @@ function addMessageListener() {
     sendResponse
   ) {
     (async () => {
+      await settingReady;
       if (request.type === "translate") {
-        var translatedResult = await translate(request.data, setting);
+        var translatedResult = await translate(request.data, setting, {
+          persist: !sender?.tab?.incognito, // keep private browsing off the disk
+        });
         sendResponse(translatedResult);
       } else if (request.type === "tts") {
         request.data.setting = setting;
@@ -82,6 +94,7 @@ function addMessageListener() {
         sendResponse({});
       } else if (request.type === "resetSetting") {
         setting = await SettingUtil.resetSetting();
+        await clearCache();
         sendResponse({ success: true });
       } else if (request.type === "importSetting") {
         setting = await SettingUtil.importSetting(request.data);
@@ -99,6 +112,13 @@ function addMessageListener() {
 
 async function getSetting() {
   setting = await SettingUtil.loadSetting(onSettingChanged);
+}
+
+function replaceRetiredTranslator() {
+  if (retiredTranslatorList.includes(setting["translatorVendor"])) {
+    setting["translatorVendor"] = "google";
+    browser.storage.local.set({ translatorVendor: "google" });
+  }
 }
 
 // react to live setting changes from the popup / Saved Words page
@@ -187,7 +207,8 @@ function addCopyRequestListener() {
   util.addCommandListener("copy-translated-text", requestCopyForTargetText); //command shortcut key handler for copy translated
   util.addCommandListener("copy-source-text", requestCopyForSourceText); //command shortcut key handler for copy source (#204, hotkey only)
   // single onClicked handler: "copy" + dynamic "save-group-<id>" menus
-  browser.contextMenus.onClicked.addListener((info) => {
+  browser.contextMenus.onClicked.addListener(async (info) => {
+    await settingReady;
     if (info.menuItemId === "copy") {
       requestCopyForTargetText();
     } else if (String(info.menuItemId).startsWith("save-group-")) {
@@ -338,7 +359,8 @@ function handleTabSwitch() {
 
 // detect local pdf file and redirect to translated pdf=====================================================================
 function addPdfFileTabListener() {
-  browser.tabs.onUpdated.addListener(function (tabId, changeInfo, tab) {
+  browser.tabs.onUpdated.addListener(async function (tabId, changeInfo, tab) {
+    await settingReady;
     // only run when loading and local pdf file
     if (changeInfo.status != "loading" || setting?.detectPDF == "false") {
       return;
@@ -397,6 +419,7 @@ function addSearchBarListener() {
   });
 
   browser.omnibox.onInputEntered.addListener(async (text) => {
+    await settingReady;
     var translatedResult = await translate(
       {
         text,
@@ -404,7 +427,8 @@ function addSearchBarListener() {
         targetLang: setting["writingLanguage"],
         reverseLang: setting["translateTarget"],
       },
-      setting
+      setting,
+      { persist: false } // may be typed in an incognito window
     );
     var text = translatedResult.isBroken ? text : translatedResult.targetText;
     //search with default search engine on current tab

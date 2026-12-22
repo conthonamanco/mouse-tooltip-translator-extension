@@ -80,6 +80,9 @@ export default class localLlm extends BaseTranslator {
       detectedLang = match[1].toLowerCase();
       targetText = match[2].trim();
     }
+    if (!targetText) {
+      throw new Error("LLM returned an empty answer"); // let the fallback answer
+    }
     return {
       targetText,
       detectedLang,

@@ -33,18 +33,20 @@ var keyList = {
   F9: "F9",
 };
 
+// engines hidden below; whoever still has one selected is moved to the default
+export var retiredTranslatorList = ["deepl", "baidu", "papago", "googleWeb"];
 var translatorList = {
   google: "google",
   bing: "bing",
   "LLM - OpenAI / Claude / Gemini / Local (Experimental)": "localLlm",
-  "deepl (Experimental)": "deepl",
+  // "deepl (Experimental)": "deepl", // hidden: the free app endpoint only answers "update to the latest version" (#373)
   "yandex (Experimental)": "yandex",
-  "baidu (Experimental)": "baidu",
-  "papago (Experimental)": "papago",
+  // "baidu (Experimental)": "baidu", // hidden: transapi rejects sentences with errno 1022 (anti abuse), only single words get through
+  // "papago (Experimental)": "papago", // hidden: the site was rebuilt, the key the request signature needs is gone
   "browser API (Experimental)": "browserAPI",
   "googleWebImage (Experimental)": "googleWebImage",
   "googleGTX (Experimental)": "googleGTX",
-  "googleWeb (Experimental)": "googleWeb",
+  // "googleWeb (Experimental)": "googleWeb", // hidden: scraped google search markup that no longer exists, always empty
   "googleV2 (Experimental)": "googleV2",
   // "duckduckgo (Experimental)": "duckduckgo", // hidden: duck.ai added x-vqd-hash-1 challenge requiring page-context JS execution (impossible from MV3 service worker). deedy5/duckai and gpt4free DDG provider both archived/deprecated. Code retained for reference.
   // "chatgpt (Experimental)": "chatgpt", // hidden: chatgpt.com requires Turnstile/PoW challenges we cannot solve from MV3 service worker. Code retained for reference.
